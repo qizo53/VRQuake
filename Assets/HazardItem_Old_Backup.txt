@@ -1,0 +1,177 @@
+using UnityEngine;
+using UnityEngine.UI;
+using TMPro; // 💡 1. 引入 TextMeshPro 命名空間
+using System.Collections;
+
+public class HazardItem : MonoBehaviour
+{
+    public enum ItemType { Hazard, DisappearOnObstacle, ShelterBag }
+
+    [Header("物品類型設定")]
+    public ItemType itemType = ItemType.Hazard;
+
+    [Header("文字元件 (請手動將 UI 文字拖進此欄位)")]
+    public TMP_Text wristText; // 💡 2. 改為 TMP_Text 型態，這樣就能拖拽 TextMeshPro 了！
+
+    // 後台自動抓取，不需手動拖曳格子
+    private Transform cameraContainerTransform;
+
+    [Header("危險/物品說明設定")]
+    public string hazardName = "未貼防爆膜的玻璃窗";
+    
+    [TextArea(3, 10)]
+    public string hazardDescription = "強震來襲時，劇烈搖晃可能導致窗框變形...";
+
+    private static int foundHazardCount = 0;       
+    private static int collectedBagCount = 0;      
+    private const int TOTAL_HAZARDS = 4;           
+    private const int TOTAL_BAG_ITEMS = 5;          
+
+    public static bool isEarthquakeHappening = false;
+
+    void Start()
+    {
+        // 1️⃣ 自動尋找場景中的 TMP 文字 UI (如果欄位未拉)
+        if (wristText == null) wristText = FindAnyObjectByType<TMP_Text>();
+
+        // 💡 一開局自動顯示初始任務引導解說
+        if (wristText != null && foundHazardCount == 0 && collectedBagCount == 0)
+        {
+            wristText.text = "【任務開始】\n請觀察教室四周，使用右手手把射線對準並點擊，找出 4 處隱藏的地震安全隱患！";
+        }
+
+        // 2️⃣ 自動連線到相機晃動外殼
+        GameObject foundContainer = GameObject.Find("CameraContainer");
+        if (foundContainer != null)
+        {
+            cameraContainerTransform = foundContainer.transform;
+        }
+    }
+
+    // 💡 供 XR Simple Interactable (First Select Entered) 或滑鼠點擊呼叫
+    public void OnInteract()
+    {
+        if (wristText == null) return;
+
+        if (itemType == ItemType.Hazard || itemType == ItemType.DisappearOnObstacle)
+        {
+            wristText.text = $"【警告】{hazardName}\n{hazardDescription}";
+            foundHazardCount++;
+            if (foundHazardCount >= TOTAL_HAZARDS)
+                wristText.text = $"【👍 階段任務完成！】\n成功找出 {TOTAL_HAZARDS} 處危險！接下來請在教室中找出「5個緊急避難包核心物品」！";
+            else
+                wristText.text += $"\n\n<i>(已找出危險: {foundHazardCount}/{TOTAL_HAZARDS})</i>";
+
+            if (itemType == ItemType.DisappearOnObstacle) gameObject.SetActive(false);
+            else this.enabled = false; 
+        }
+        else if (itemType == ItemType.ShelterBag)
+        {
+            if (foundHazardCount < TOTAL_HAZARDS)
+            {
+                wristText.text = $"【⚠️ 提示】\n教室內還有危險沒有確認！請先找出所有危險物 <i>({foundHazardCount}/{TOTAL_HAZARDS})</i>。";
+                return; 
+            }
+
+            collectedBagCount++;
+
+            if (collectedBagCount >= TOTAL_BAG_ITEMS)
+            {
+                wristText.text = "<color=red><b>【🚨 警告：主震來襲！！！】</b></color>\n天搖地動！整個教室正在劇烈毀損！請立刻點擊課桌底進行【趴下、掩護、穩住】！";
+                isEarthquakeHappening = true;
+
+                GameObject envContainer = GameObject.Find("EarthquakeContainer");
+
+                // 啟動相機震動外殼
+                if (cameraContainerTransform != null)
+                {
+                    StartCoroutine(ShakeObject(cameraContainerTransform, 15f, 0.25f, false)); 
+                }
+                else
+                {
+                    if (Camera.main != null) StartCoroutine(ShakeObject(Camera.main.transform, 15f, 0.25f, false));
+                    Debug.LogWarning("⚠️ 程式在後台找不到 CameraContainer 物件！");
+                }
+                
+                if (envContainer != null)
+                {
+                    StartCoroutine(ShakeObject(envContainer.transform, 15f, 0.35f, true));
+                }
+            }
+            else
+            {
+                wristText.text = $"【緊急避難包】{hazardName}\n{hazardDescription}\n<i>(已收集避難包: {collectedBagCount}/{TOTAL_BAG_ITEMS})</i>";
+            }
+
+            gameObject.SetActive(false); 
+        }
+    }
+
+    // 相容 PC 端測試用
+    private void OnMouseDown()
+    {
+        OnInteract();
+    }
+
+    private IEnumerator ShakeObject(Transform target, float duration, float magnitude, bool isEnvironment)
+    {
+        Vector3 originalPos = target.localPosition;
+        float elapsed = 0.0f;
+
+        while (elapsed < duration)
+        {
+            float x = Random.Range(-1f, 1f) * magnitude;
+            float y = isEnvironment ? Random.Range(-0.4f, 0.4f) * magnitude : Random.Range(-0.5f, 0.5f) * (magnitude * 0.5f);
+            float z = Random.Range(-1f, 1f) * magnitude;
+
+            target.localPosition = new Vector3(originalPos.x + x, originalPos.y + y, originalPos.z + z);
+
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+
+        target.localPosition = originalPos;
+
+        if (isEnvironment)
+        {
+            MakeEnvironmentMessy(target);
+        }
+    }
+
+    private void MakeEnvironmentMessy(Transform containerTransform)
+    {
+        foreach (Transform child in containerTransform)
+        {
+            string nameLower = child.name.ToLower();
+            if (nameLower.Contains("mesa") || nameLower.Contains("cadeira") || 
+                nameLower.Contains("cubo") || nameLower.Contains("box") || 
+                nameLower.Contains("whistle") || nameLower.Contains("bottle"))
+            {
+                float randomX = Random.Range(-0.4f, 0.4f);
+                float randomZ = Random.Range(-0.4f, 0.4f);
+                child.localPosition += new Vector3(randomX, 0f, randomZ);
+
+                float tiltX = Random.Range(-8f, 8f);   
+                float rotateY = Random.Range(-35f, 35f); 
+                float tiltZ = Random.Range(-8f, 8f);   
+
+                child.localRotation *= Quaternion.Euler(tiltX, rotateY, tiltZ);
+            }
+        }
+
+        if (wristText != null)
+        {
+            wristText.text = "【主震結束】\n教室內滿地狼藉。請注意可能發生的餘震，保護頭部並依循安全路線撤離！";
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (FindAnyObjectByType<HazardItem>() == null)
+        {
+            foundHazardCount = 0;
+            collectedBagCount = 0;
+            isEarthquakeHappening = false;
+        }
+    }
+}
