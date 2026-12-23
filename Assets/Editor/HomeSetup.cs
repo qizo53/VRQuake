@@ -347,6 +347,139 @@ public static class HomeSetup
     }
 
     // ------------------------------------------------------------------
+    // 4. 修正電腦版滑鼠點擊（PlayerClickInteractor、準心、碰撞體）
+    // ------------------------------------------------------------------
+    [MenuItem(MenuRoot + "4 修正電腦版滑鼠點擊", false, 5)]
+    public static void FixMouseClick()
+    {
+        List<string> log = new List<string>();
+
+        GameObject player = GameObject.Find("PC_Player");
+        Camera cam = Camera.main;
+
+        // (a) 玩家身上加入 PlayerClickInteractor 並指定攝影機
+        if (player == null)
+        {
+            log.Add("找不到 PC_Player，沒有加入滑鼠點擊腳本。");
+        }
+        else
+        {
+            PlayerClickInteractor clicker = player.GetComponent<PlayerClickInteractor>();
+
+            if (clicker == null)
+            {
+                clicker = Undo.AddComponent<PlayerClickInteractor>(player);
+                log.Add("已在 PC_Player 加入 PlayerClickInteractor");
+            }
+            else
+            {
+                Undo.RecordObject(clicker, "Fill PlayerClickInteractor");
+            }
+
+            if (clicker.playerCamera == null && cam != null)
+            {
+                clicker.playerCamera = cam;
+                log.Add("Player Camera = Main Camera");
+            }
+
+            EditorUtility.SetDirty(clicker);
+        }
+
+        // (b) 在畫面中央加一個準心（游標鎖住時才知道對準哪裡）
+        if (cam != null && cam.transform.Find("CrosshairCanvas") == null)
+        {
+            GameObject canvasGo = new GameObject("CrosshairCanvas", typeof(RectTransform), typeof(Canvas));
+            Undo.RegisterCreatedObjectUndo(canvasGo, "Create Crosshair");
+            canvasGo.transform.SetParent(cam.transform, false);
+
+            canvasGo.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+
+            RectTransform crt = canvasGo.GetComponent<RectTransform>();
+            crt.sizeDelta = new Vector2(100f, 100f);
+            crt.localScale = Vector3.one * 0.0005f;
+            crt.localPosition = new Vector3(0f, 0f, 1f);
+            crt.localRotation = Quaternion.identity;
+
+            GameObject textGo = new GameObject("Dot", typeof(RectTransform), typeof(TextMeshProUGUI));
+            textGo.transform.SetParent(canvasGo.transform, false);
+            TextMeshProUGUI tmp = textGo.GetComponent<TextMeshProUGUI>();
+            tmp.text = "+";
+            tmp.fontSize = 80;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = new Color(1f, 1f, 1f, 0.85f);
+            tmp.raycastTarget = false;
+
+            RectTransform trt = textGo.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+
+            log.Add("已在畫面中央加入準心（CrosshairCanvas）");
+        }
+
+        // (c) 確保每個可互動物件都有碰撞體，沒有的話補上
+        int fixedColliders = 0;
+        List<GameObject> targets = new List<GameObject>();
+
+        foreach (HazardItem h in Object.FindObjectsByType<HazardItem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            targets.Add(h.gameObject);
+
+        foreach (SimpleInteractable s in Object.FindObjectsByType<SimpleInteractable>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            targets.Add(s.gameObject);
+
+        foreach (GameObject go in targets)
+        {
+            if (go.GetComponentInChildren<Collider>(true) != null)
+                continue;
+
+            if (AddFittedBoxCollider(go))
+            {
+                fixedColliders++;
+                log.Add("補上碰撞體：" + go.name);
+            }
+            else
+            {
+                log.Add("無法補碰撞體（找不到模型）：" + go.name);
+            }
+        }
+
+        MarkDirty();
+
+        string msg = (log.Count > 0 ? string.Join("\n", log) : "沒有需要修正的項目。") +
+                     "\n\n共檢查 " + targets.Count + " 個可互動物件，補上 " + fixedColliders + " 個碰撞體。\n\n" +
+                     "遊玩方式：按 Play 後游標會鎖住，用準心對準物品，按滑鼠左鍵。" +
+                     "按 Esc 可放開游標（改用滑鼠指標點擊），按 Enter 再鎖回。\n" +
+                     "距離要在 5 公尺以內。請存檔（Ctrl+S）。";
+
+        EditorUtility.DisplayDialog("修正電腦版滑鼠點擊", msg, "確定");
+    }
+
+    // 依底下所有 Renderer 的範圍，在物件上建立一個剛好包住模型的 BoxCollider
+    private static bool AddFittedBoxCollider(GameObject go)
+    {
+        Renderer[] renderers = go.GetComponentsInChildren<Renderer>(true);
+
+        if (renderers.Length == 0)
+            return false;
+
+        Bounds b = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            b.Encapsulate(renderers[i].bounds);
+
+        BoxCollider box = Undo.AddComponent<BoxCollider>(go);
+
+        Vector3 s = go.transform.lossyScale;
+        float sx = Mathf.Approximately(s.x, 0f) ? 1f : Mathf.Abs(s.x);
+        float sy = Mathf.Approximately(s.y, 0f) ? 1f : Mathf.Abs(s.y);
+        float sz = Mathf.Approximately(s.z, 0f) ? 1f : Mathf.Abs(s.z);
+
+        box.center = go.transform.InverseTransformPoint(b.center);
+        box.size = new Vector3(b.size.x / sx, b.size.y / sy, b.size.z / sz);
+        return true;
+    }
+
+    // ------------------------------------------------------------------
     // 工具函式
     // ------------------------------------------------------------------
     private static GameObject MakeItem(GameObject parent, string itemName, PrimitiveType shape,

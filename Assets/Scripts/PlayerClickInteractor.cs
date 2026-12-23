@@ -5,7 +5,7 @@ public class PlayerClickInteractor : MonoBehaviour
 {
     [Header("射線設定")]
     public Camera playerCamera;
-    public float interactDistance = 4f;
+    public float interactDistance = 5f;
     public LayerMask interactLayer = ~0;
 
     void Update()
@@ -24,9 +24,22 @@ public class PlayerClickInteractor : MonoBehaviour
         if (playerCamera == null)
             return;
 
-        Ray ray = playerCamera.ViewportPointToRay(
-            new Vector3(0.5f, 0.5f, 0f)
-        );
+        // 游標被鎖住（遊玩中）：從畫面正中央（準心）發射；
+        // 按 Esc 放開游標後：改從滑鼠指標位置發射
+        Ray ray;
+
+        if (Cursor.lockState == CursorLockMode.Locked)
+        {
+            ray = playerCamera.ViewportPointToRay(
+                new Vector3(0.5f, 0.5f, 0f)
+            );
+        }
+        else
+        {
+            ray = playerCamera.ScreenPointToRay(
+                Mouse.current.position.ReadValue()
+            );
+        }
 
         RaycastHit hit;
 
