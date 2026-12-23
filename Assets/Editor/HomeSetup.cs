@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.Events;
+using TMPro;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
-/// 家中場景（1_Home）設定工具。請先在 Unity 打開 1_Home，再從上方選單 VRQuake/家中 依序執行。
+/// 家中場景（1_Home）設定工具。請先在 Unity 打開 1_Home，再從上方選單 VRQuake/家中 由 0 開始依序執行。
 /// 所有動作都支援 Ctrl+Z 復原，執行後請存檔（Ctrl+S）。
 /// </summary>
 public static class HomeSetup
@@ -19,9 +21,162 @@ public static class HomeSetup
     };
 
     // ------------------------------------------------------------------
+    // 0. 建立遊戲管理器並接好（先做這一步）
+    // ------------------------------------------------------------------
+    [MenuItem(MenuRoot + "0 建立遊戲管理器（先做）", false, 1)]
+    public static void CreateGameManager()
+    {
+        EarthquakeGameManager gm = Object.FindAnyObjectByType<EarthquakeGameManager>();
+        bool created = false;
+
+        if (gm == null)
+        {
+            GameObject go = new GameObject("EarthquakeGameManager");
+            Undo.RegisterCreatedObjectUndo(go, "Create EarthquakeGameManager");
+            gm = go.AddComponent<EarthquakeGameManager>();
+            created = true;
+        }
+        else
+        {
+            Undo.RecordObject(gm, "Fill EarthquakeGameManager");
+        }
+
+        List<string> log = new List<string>();
+
+        GameObject player = GameObject.Find("PC_Player");
+        GameObject exitPoint = GameObject.Find("ExitInteractPoint");
+        GameObject shelterInteract = GameObject.Find("ShelterInteractPoint");
+        GameObject hazardGroup = GameObject.Find("HazardItems");
+        Camera cam = Camera.main;
+
+        if (gm.playerRoot == null && player != null)
+        {
+            gm.playerRoot = player.transform;
+            log.Add("Player Root = PC_Player");
+        }
+
+        if (gm.safeZonePoint == null && exitPoint != null)
+        {
+            gm.safeZonePoint = exitPoint.transform;
+            log.Add("Safe Zone Point = ExitInteractPoint");
+        }
+
+        if (gm.shelterPoint == null)
+        {
+            GameObject sp = GameObject.Find("ShelterPoint");
+
+            if (sp == null && shelterInteract != null)
+            {
+                sp = new GameObject("ShelterPoint");
+                Undo.RegisterCreatedObjectUndo(sp, "Create ShelterPoint");
+                sp.transform.position = shelterInteract.transform.position;
+                log.Add("已建立 ShelterPoint（請把它移到桌子底下玩家躲藏的位置）");
+            }
+
+            if (sp != null)
+                gm.shelterPoint = sp.transform;
+        }
+
+        if (gm.cameraContainer == null && cam != null)
+        {
+            gm.cameraContainer = cam.transform;
+            log.Add("Camera Container = Main Camera");
+        }
+
+        if (gm.environmentContainer == null && hazardGroup != null)
+        {
+            gm.environmentContainer = hazardGroup.transform;
+            log.Add("Environment Container = HazardItems");
+        }
+
+        if (gm.missionText == null)
+        {
+            gm.missionText = FindOrCreateMissionText(cam, log);
+        }
+
+        EditorUtility.SetDirty(gm);
+        MarkDirty();
+        Selection.activeGameObject = gm.gameObject;
+
+        string msg = (created ? "已建立 EarthquakeGameManager。\n\n" : "場景裡已經有 EarthquakeGameManager，只補上空白欄位。\n\n") +
+                     (log.Count > 0 ? string.Join("\n", log) : "沒有需要補的欄位。") +
+                     "\n\n接下來請依序執行選單 1、2、3，再存檔（Ctrl+S）。";
+
+        if (gm.shelterPoint == null) msg += "\n\n注意：找不到 ShelterInteractPoint，Shelter Point 還是空的，請手動指定。";
+        if (gm.playerRoot == null) msg += "\n\n注意：找不到 PC_Player，Player Root 還是空的，請手動指定。";
+
+        EditorUtility.DisplayDialog("建立遊戲管理器", msg, "確定");
+    }
+
+    // 找場景裡現有的任務文字；找不到就在 Main Camera 前方建立一個跟著頭走的文字面板（電腦與 VR 都看得到）
+    private static TMP_Text FindOrCreateMissionText(Camera cam, List<string> log)
+    {
+        TMP_Text[] texts = Object.FindObjectsByType<TMP_Text>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+        foreach (TMP_Text t in texts)
+        {
+            string n = t.name.ToLowerInvariant();
+            if (n.Contains("mission") || n.Contains("任務"))
+            {
+                log.Add("Mission Text = 現有的 " + t.name);
+                return t;
+            }
+        }
+
+        if (cam == null)
+        {
+            log.Add("找不到 Main Camera，沒有建立任務文字，請手動指定 Mission Text。");
+            return null;
+        }
+
+        GameObject canvasGo = new GameObject("MissionCanvas", typeof(RectTransform), typeof(Canvas));
+        Undo.RegisterCreatedObjectUndo(canvasGo, "Create MissionCanvas");
+        canvasGo.transform.SetParent(cam.transform, false);
+
+        Canvas canvas = canvasGo.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+
+        RectTransform crt = canvasGo.GetComponent<RectTransform>();
+        crt.sizeDelta = new Vector2(1000f, 500f);
+        crt.localScale = Vector3.one * 0.0012f;
+        crt.localPosition = new Vector3(0f, -0.1f, 1.6f);
+        crt.localRotation = Quaternion.identity;
+
+        GameObject panel = new GameObject("Panel", typeof(RectTransform), typeof(Image));
+        panel.transform.SetParent(canvasGo.transform, false);
+        panel.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.6f);
+        RectTransform prt = panel.GetComponent<RectTransform>();
+        prt.anchorMin = Vector2.zero;
+        prt.anchorMax = Vector2.one;
+        prt.offsetMin = Vector2.zero;
+        prt.offsetMax = Vector2.zero;
+
+        GameObject textGo = new GameObject("MissionText", typeof(RectTransform), typeof(TextMeshProUGUI));
+        textGo.transform.SetParent(panel.transform, false);
+        TextMeshProUGUI tmp = textGo.GetComponent<TextMeshProUGUI>();
+        tmp.fontSize = 36;
+        tmp.color = Color.white;
+        tmp.alignment = TextAlignmentOptions.TopLeft;
+        tmp.text = "任務載入中…";
+
+        TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/msjh SDF.asset");
+        if (font != null)
+            tmp.font = font;
+
+        RectTransform trt = textGo.GetComponent<RectTransform>();
+        trt.anchorMin = Vector2.zero;
+        trt.anchorMax = Vector2.one;
+        trt.offsetMin = new Vector2(30f, 20f);
+        trt.offsetMax = new Vector2(-30f, -20f);
+
+        log.Add("已在 Main Camera 前方建立 MissionCanvas（任務文字面板，使用微軟正黑體字型）");
+        return tmp;
+    }
+
+    // ------------------------------------------------------------------
     // 1. 修正避難包物品類型
     // ------------------------------------------------------------------
-    [MenuItem(MenuRoot + "1 修正避難包物品類型")]
+    [MenuItem(MenuRoot + "1 修正避難包物品類型", false, 2)]
     public static void FixBagItemTypes()
     {
         HazardItem[] items = Object.FindObjectsByType<HazardItem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -69,7 +224,7 @@ public static class HomeSetup
     // ------------------------------------------------------------------
     // 2. 新增家中物品（衣櫃、枕頭、瓦斯開關、電燈開關）
     // ------------------------------------------------------------------
-    [MenuItem(MenuRoot + "2 新增家中物品")]
+    [MenuItem(MenuRoot + "2 新增家中物品", false, 3)]
     public static void AddHomeItems()
     {
         if (GameObject.Find("NewHomeItems") != null)
@@ -139,7 +294,7 @@ public static class HomeSetup
     // ------------------------------------------------------------------
     // 3. 在手把上加入 VRRaycaster
     // ------------------------------------------------------------------
-    [MenuItem(MenuRoot + "3 在 XR 手把加入 VRRaycaster")]
+    [MenuItem(MenuRoot + "3 在 XR 手把加入 VRRaycaster", false, 4)]
     public static void AddRaycasterToControllers()
     {
         Transform[] all = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
