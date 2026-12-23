@@ -480,6 +480,54 @@ public static class HomeSetup
     }
 
     // ------------------------------------------------------------------
+    // 5. 加入中央圓點（滑鼠 / 手把 Trigger / 空白鍵皆可點擊）
+    // ------------------------------------------------------------------
+    [MenuItem(MenuRoot + "5 加入中央圓點（可點擊）", false, 6)]
+    public static void AddCenterDot()
+    {
+        Camera cam = Camera.main;
+
+        if (cam == null)
+        {
+            EditorUtility.DisplayDialog("加入中央圓點",
+                "找不到 Main Camera（需要 Tag 設為 MainCamera 的攝影機）。", "確定");
+            return;
+        }
+
+        GazeInteractor gaze = cam.GetComponent<GazeInteractor>();
+        string msg;
+
+        if (gaze == null)
+        {
+            gaze = Undo.AddComponent<GazeInteractor>(cam.gameObject);
+            gaze.gazeCamera = cam;
+            msg = "已在 " + cam.name + " 加入 GazeInteractor。";
+        }
+        else
+        {
+            msg = cam.name + " 已經有 GazeInteractor。";
+        }
+
+        // 舊的簡易準心已經不需要了（中央圓點會取代它）
+        Transform oldCrosshair = cam.transform.Find("CrosshairCanvas");
+        if (oldCrosshair != null)
+        {
+            Undo.DestroyObjectImmediate(oldCrosshair.gameObject);
+            msg += "\n已移除選單 4 建立的舊準心（CrosshairCanvas）。";
+        }
+
+        EditorUtility.SetDirty(gaze);
+        MarkDirty();
+
+        msg += "\n\n遊玩方式：畫面中央會有一個圓點，對準物品時圓點會變大變黃，" +
+               "這時按滑鼠左鍵、空白鍵或 Quest 手把 Trigger 就能點擊。\n\n" +
+               "想改成「盯著物品不動就自動觸發」，到 Main Camera 的 GazeInteractor 勾選 Use Dwell。\n\n" +
+               "物品要有碰撞體才點得到，沒有的話請執行選單 4。請存檔（Ctrl+S）。";
+
+        EditorUtility.DisplayDialog("加入中央圓點", msg, "確定");
+    }
+
+    // ------------------------------------------------------------------
     // 工具函式
     // ------------------------------------------------------------------
     private static GameObject MakeItem(GameObject parent, string itemName, PrimitiveType shape,

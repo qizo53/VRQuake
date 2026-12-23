@@ -15,6 +15,11 @@ public class PlayerClickInteractor : MonoBehaviour
 
         if (Mouse.current.leftButton.wasPressedThisFrame)
         {
+            // 游標鎖住時，如果場景有 GazeInteractor（中央圓點），由它負責點擊，避免同一下點兩次
+            if (Cursor.lockState == CursorLockMode.Locked &&
+                FindAnyObjectByType<GazeInteractor>() != null)
+                return;
+
             TryInteract();
         }
     }
