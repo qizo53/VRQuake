@@ -44,6 +44,14 @@ public class PlayerClickInteractor : MonoBehaviour
             {
                 item.OnInteract();
             }
+            else
+            {
+                SimpleInteractable simple =
+                    hit.collider.GetComponentInParent<SimpleInteractable>();
+
+                if (simple != null)
+                    simple.OnInteract();
+            }
         }
     }
 }

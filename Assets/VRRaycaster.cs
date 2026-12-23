@@ -21,9 +21,11 @@ public class VRRaycaster : MonoBehaviour
         }
         else
         {
+            // 只綁定這支手把自己的 Trigger，避免左右手各有一支 VRRaycaster 時同一次按鍵觸發兩次
             fallbackAction = new InputAction("VRRaycasterSelect", InputActionType.Button);
-            fallbackAction.AddBinding("<XRController>{RightHand}/triggerPressed");
-            fallbackAction.AddBinding("<XRController>{LeftHand}/triggerPressed");
+            fallbackAction.AddBinding(IsLeftHand()
+                ? "<XRController>{LeftHand}/triggerPressed"
+                : "<XRController>{RightHand}/triggerPressed");
             fallbackAction.Enable();
         }
     }
@@ -40,6 +42,18 @@ public class VRRaycaster : MonoBehaviour
         {
             selectAction.action.Disable();
         }
+    }
+
+    // 自己或任一父物件名稱含 "left" 就視為左手，其餘（含找不到時）預設右手
+    private bool IsLeftHand()
+    {
+        for (Transform t = transform; t != null; t = t.parent)
+        {
+            if (t.name.ToLowerInvariant().Contains("left"))
+                return true;
+        }
+
+        return false;
     }
 
     // 手把 Trigger（或 Select 動作）這一幀是否剛被按下
@@ -77,7 +91,17 @@ public class VRRaycaster : MonoBehaviour
             }
             else
             {
-                Debug.LogWarning($"⚠️ 打中了 {hit.collider.name}，但該物件與其父物件身上【沒有】HazardItem 腳本！");
+                // 通用互動物件（例如枕頭、瓦斯開關）
+                SimpleInteractable simple = hit.collider.GetComponentInParent<SimpleInteractable>();
+                if (simple != null)
+                {
+                    Debug.Log($"✅ 觸發 SimpleInteractable：{simple.gameObject.name}");
+                    simple.OnInteract();
+                }
+                else
+                {
+                    Debug.LogWarning($"⚠️ 打中了 {hit.collider.name}，但該物件與其父物件身上【沒有】HazardItem 或 SimpleInteractable 腳本！");
+                }
             }
         }
         else if (isPressed)
